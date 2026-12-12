@@ -50,7 +50,17 @@
       "iv": "hgL5tiWt7w0z3ONN",
       "iter": 600000,
       "ct": "arx8BT1OF/GK/SMX15LDlorPs7NTO7vEuTspDsC4cxXcKz7NzfHdAzxjgdYKEephedbianfkXvP3fie8Bf4zeDrYEBmRBq4SDPZoEtIgkur9sVlhXVk2hVOc4FiCM6G7J0HUodQK0UDg93FNvg7bVs74e1sHWqI3oKwETxg="
+    },
+    {
+      "username": "suttu_german",
+      "role": "helper",
+      "id": "mxk7enp777ckvg",
+      "setAt": "2026-12-12T09:19:51.931Z",
+      "salt": "Hn0nGKU5wNfOVxHaHBAh6w==",
+      "iv": "18qOUazWhoECCMUK",
+      "iter": 600000,
+      "ct": "U7rqyGuT1kOKUeWQdFdjJN7xW+WbnMgPK+gPL55XVwo9QV1go+6sfiq948DiZaeX4sRvY0SjMG4YEC3A2B8jAiWr6X8/PyBDW1e3x6Kpf/zgECy9sS44rKFlGsgonmnYtTvtDMtVGwQhoc50z8E44tM5H9GfdAvD4u69mKA="
     }
   ],
-  "updatedAt": "2026-12-12T09:13:46.655Z"
+  "updatedAt": "2026-12-12T09:19:52.804Z"
 }
