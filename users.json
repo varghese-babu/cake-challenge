@@ -80,7 +80,17 @@
       "iv": "6ucndpGxlHf1eZ+2",
       "iter": 600000,
       "ct": "I85S3YP21NyRGpa6XbtNGj9K4trL+BjH16sgPll0xn5CTPcYeQk1RykVez0UWqaEt3nP4tZJf2IL/7r7/xiIWBrth0xfl7+faplsHboJy9JQmD52PVga2jyXkd1O2EjFX4/WhdR8ZP00UEpO4j51U9EbGAZf2bRW+sRDdGs="
+    },
+    {
+      "username": "iris_jsoya",
+      "role": "helper",
+      "id": "mxk7wr1xrykqt7",
+      "setAt": "2026-12-12T09:33:56.085Z",
+      "salt": "tUZ4PMxTrQe8rrHXFRMM3A==",
+      "iv": "z/mBvqW62nJzq9u7",
+      "iter": 600000,
+      "ct": "sjGnx0Qpcr/tNESxPo0L4171KGXiDXZXtafwdfui7JhColSivGRDxq/A04ij1CGaY/Ayjg4a55LwkgeJifft38UkfxR79XRrj7Tb/vBzpSqNYApkAMAaIhul55kKy38HUOtNpDf4jvS/kZjrQS8tYQXjnh93Aw1v3oGwt0k="
     }
   ],
-  "updatedAt": "2026-12-12T09:33:08.157Z"
+  "updatedAt": "2026-12-12T09:33:56.989Z"
 }
