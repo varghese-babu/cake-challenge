@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#7a3418">
+<title>Cake Challenge – Orders</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">🎂 Cake Challenge</div>
+    <div class="hdr-right">
+      <span id="sync" class="sync">…</span>
+      <button id="refreshBtn" class="hbtn" title="Refresh" aria-label="Refresh">⟳</button>
+      <button id="settingsBtn" class="hbtn" title="Settings" aria-label="Settings">⚙︎</button>
+    </div>
+  </div>
+  <nav class="tabs">
+    <button data-view="dashboard" class="active">Dashboard</button>
+    <button data-view="orders">Orders <span id="ordersCount" class="count"></span></button>
+  </nav>
+</header>
+
+<div class="demo-banner">Demo mode: sample data only. Nothing is saved.</div>
+
+<main>
+  <section id="view-dashboard" class="view active">
+    <div class="empty">Loading orders…</div>
+  </section>
+
+  <section id="view-orders" class="view">
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search name, phone or note" autocomplete="off">
+      <div class="chips" id="cakeChips"></div>
+      <div class="chips" id="statusChips">
+        <button data-status="all" class="active">All</button>
+        <button data-status="unpaid">Not paid</button>
+        <button data-status="notgiven">Not given</button>
+        <button data-status="done">Completed</button>
+      </div>
+    </div>
+    <div id="summary" class="summary"></div>
+    <div id="list"></div>
+    <div class="footer-actions"><button id="exportBtn" class="ghost">⬇ Download CSV</button></div>
+  </section>
+</main>
+
+<button id="fab" class="fab">+ New order</button>
+<div id="toast" class="toast" hidden></div>
+
+<dialog id="orderDlg">
+  <form id="orderForm" novalidate>
+    <h3 id="orderTitle">New order</h3>
+    <div class="field">
+      <span class="lbl">Cake</span>
+      <div class="seg" id="cakeSeg"></div>
+    </div>
+    <label class="field"><span class="lbl">Name</span>
+      <input name="name" required autocomplete="off" placeholder="Name (and family / reference)">
+    </label>
+    <label class="field"><span class="lbl">Phone <i>(optional)</i></span>
+      <input name="phone" type="tel" inputmode="tel" autocomplete="off">
+    </label>
+    <div class="field"><span class="lbl">Quantity</span>
+      <div class="stepper">
+        <button type="button" data-step="-1" aria-label="Less">−</button>
+        <input name="qty" type="number" min="1" value="1" inputmode="numeric">
+        <button type="button" data-step="1" aria-label="More">+</button>
+        <span id="orderAmount" class="amount"></span>
+      </div>
+    </div>
+    <label class="field"><span class="lbl">Notes <i>(optional)</i></span>
+      <input name="notes" autocomplete="off">
+    </label>
+    <div class="checks">
+      <label class="chk paid"><input type="checkbox" name="paid"> Paid</label>
+      <label class="chk given"><input type="checkbox" name="given"> Given</label>
+    </div>
+    <p class="err" id="orderErr"></p>
+    <div class="dlg-actions">
+      <button type="button" id="delBtn" class="danger">Delete</button>
+      <span class="spacer"></span>
+      <button type="button" id="orderCancel" class="ghost">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="setupDlg">
+  <form id="setupForm" novalidate>
+    <h3>Connect to the orders</h3>
+    <p class="muted">Enter your name and the access key. You only need to do this once on each phone or laptop.</p>
+    <label class="field"><span class="lbl">Your name</span>
+      <input name="user" required autocomplete="name" placeholder="Shown in the update history">
+    </label>
+    <label class="field"><span class="lbl">Access key</span>
+      <input name="token" type="password" autocomplete="off" placeholder="github_pat_…">
+    </label>
+    <details>
+      <summary>How to get an access key (owner only)</summary>
+      <ol>
+        <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → New fine-grained token</a>.</li>
+        <li>Name it <b>Cake orders</b> and choose an expiry date after the challenge ends.</li>
+        <li>Under <b>Repository access</b>, choose <b>Only select repositories</b>, then pick <b>cake-challenge-data</b>.</li>
+        <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
+        <li>Generate the token, copy it, and paste it here. Send it privately to helpers.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Advanced</summary>
+      <label class="field"><span class="lbl">GitHub owner</span><input name="owner" autocomplete="off"></label>
+      <label class="field"><span class="lbl">Data repository</span><input name="repo" autocomplete="off"></label>
+    </details>
+    <p class="err" id="setupErr"></p>
+    <div class="dlg-actions">
+      <button type="button" id="setupForget" class="danger">Disconnect</button>
+      <span class="spacer"></span>
+      <button type="button" id="setupCancel" class="ghost">Cancel</button>
+      <button type="submit" class="primary" id="setupSubmit">Connect</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
