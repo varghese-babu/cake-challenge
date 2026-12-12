@@ -324,10 +324,10 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 const nextNo = (d, cake) => Math.max(0, ...d.orders.filter(o => o.cake === cake).map(o => o.no || 0)) + 1;
 
 function stats(d, orders) {
-  const s = { orders: orders.length, cakes: 0, amount: 0, paidAmt: 0, paidOrders: 0, paidCakes: 0, given: 0, givenOrders: 0, done: 0 };
+  const s = { orders: orders.length, cakes: 0, amount: 0, profit: 0, paidAmt: 0, paidOrders: 0, paidCakes: 0, given: 0, givenOrders: 0, done: 0 };
   for (const o of orders) {
     const a = amountOf(d, o);
-    s.cakes += o.qty; s.amount += a;
+    s.cakes += o.qty; s.amount += a; s.profit += o.qty * (cakeById(d, o.cake).profit || 0);
     if (o.paid) { s.paidAmt += a; s.paidOrders++; s.paidCakes += o.qty; }
     if (o.given) { s.given += o.qty; s.givenOrders++; }
     if (o.paid && o.given) s.done++;
@@ -423,7 +423,7 @@ function boot() {
     const notGiven = data.orders.filter(o => !o.given).length;
     let html = `<div class="kpis">
       ${kpi('Cakes ordered', s.cakes, `${s.orders} orders`)}
-      ${kpi('Total value', inr(s.amount), `${data.cakes.length} cakes`)}
+      ${kpi('Our profit', inr(s.profit), `on sales of ${inr(s.amount)}`, 'paid')}
       ${kpi('Collected', inr(s.paidAmt), `${s.paidOrders} of ${s.orders} orders paid`, 'paid')}
       ${kpi('To collect', inr(s.amount - s.paidAmt), `${unpaid} orders unpaid`, 'warn')}
       ${kpi('Cakes given', `${s.given}<small style="font-size:15px;color:var(--muted)"> / ${s.cakes}</small>`, `${pct(s.given, s.cakes)}% delivered`, 'given')}
@@ -438,12 +438,16 @@ function boot() {
       const cs = stats(data, data.orders.filter(o => o.cake === c.id));
       html += `<div class="cake-card" style="--accent:${esc(c.color)}" data-cake="${esc(c.id)}">
         <div class="c-head"><span class="c-name">${esc(c.emoji)} ${esc(c.name)}</span><span class="c-price">${inr(c.price)} · ${esc(c.weight || '')}</span></div>
-        <div class="c-nums"><span><b>${cs.cakes}</b>cakes</span><span><b>${cs.orders}</b>orders</span><span><b>${inr(cs.amount)}</b>value</span></div>
+        <div class="c-nums"><span><b>${cs.cakes}</b>cakes</span><span><b>${cs.orders}</b>orders</span><span><b>${inr(cs.profit)}</b>profit</span></div>
+        <div class="muted" style="margin-top:-4px">Sales ${inr(cs.amount)} · profit ${inr(c.profit || 0)} per cake</div>
         ${meter('Payment', cs.paidAmt, cs.amount, `${inr(cs.paidAmt)} of ${inr(cs.amount)}`)}
         ${meter('Given', cs.given, cs.cakes, `${cs.given} of ${cs.cakes} cakes`, 'given')}
       </div>`;
     }
-    html += `</div><h2>Recent updates</h2><ul class="activity" id="activity">${activityHtml()}</ul>`;
+    html += `</div><h2>Recent updates</h2><ul class="activity" id="activity">${activityHtml()}</ul>
+      <h2>Members' page</h2>
+      <div class="card"><p class="muted" style="margin:0 0 8px">A view-only page for JSOYA members: names, cakes, quantities and profit. No phone numbers or payments.</p>
+      <div class="dlg-actions"><a class="ghost" href="${esc(siteUrl)}jsoya/" target="_blank" rel="noopener" style="text-decoration:none;color:inherit">Open</a><button class="primary" data-copy-members>Copy link</button></div></div>`;
     $('#view-dashboard').innerHTML = html;
   }
   function activityHtml() {
@@ -467,6 +471,10 @@ function boot() {
     }, 600);
   }
   $('#view-dashboard').addEventListener('click', e => {
+    if (e.target.closest('[data-copy-members]')) {
+      navigator.clipboard.writeText(siteUrl + 'jsoya/').then(() => toast("Members' page link copied"), () => toast(siteUrl + 'jsoya/'));
+      return;
+    }
     const q = e.target.closest('[data-goto]');
     const c = e.target.closest('[data-cake]');
     if (q) { filters.status = q.dataset.goto; filters.cake = 'all'; }
@@ -779,15 +787,13 @@ function boot() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && cfg.token && server && !DEMO && Date.now() - (lastSync || 0) > 20000) refresh();
   });
-  $('#exportBtn').addEventListener('click', () => {
+  $('#exportBtn').addEventListener('click', async e => {
     if (!data) return;
-    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const rows = [['Cake', 'No', 'Name', 'Phone', 'Qty', 'Price', 'Amount', 'Paid', 'Given', 'Notes']];
-    for (const c of data.cakes) for (const o of data.orders.filter(o => o.cake === c.id).sort((a, b) => a.no - b.no))
-      rows.push([c.name, o.no, o.name, o.phone, o.qty, c.price, amountOf(data, o), o.paid ? 'Yes' : 'No', o.given ? 'Yes' : 'No', o.notes]);
-    const blob = new Blob(['﻿' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' });
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `cake-orders-${new Date().toISOString().slice(0, 10)}.csv` });
-    a.click(); URL.revokeObjectURL(a.href);
+    const b = e.currentTarget; b.disabled = true; b.textContent = 'Making PDF…';
+    try {
+      await window.buildOrdersPdf({ base: '', title: 'Cake Challenge orders (full)', cakes: data.cakes, orders: data.orders, admin: true, filename: `cake-orders-full-${new Date().toISOString().slice(0, 10)}.pdf` });
+    } catch (err) { toast(err.message, true); }
+    finally { b.disabled = false; b.textContent = '⬇ Download PDF'; }
   });
 
   /* ----- start ----- */
@@ -809,9 +815,9 @@ function boot() {
 
 function demoData() {
   const cakes = [
-    { id: 'pineapple', name: 'Pineapple Pudding', emoji: '🍍', price: 390, weight: '700 g', color: '#e0a100' },
-    { id: 'plum', name: 'Plum', emoji: '🎄', price: 340, weight: '700 g', color: '#7b2d5b' },
-    { id: 'dates', name: 'Dates & Carrot', emoji: '🥕', price: 350, weight: '700 g', color: '#d0641c' },
+    { id: 'pineapple', name: 'Pineapple Pudding', emoji: '🍍', price: 390, profit: 60, weight: '700 g', color: '#e0a100' },
+    { id: 'plum', name: 'Plum', emoji: '🎄', price: 340, profit: 80, weight: '700 g', color: '#7b2d5b' },
+    { id: 'dates', name: 'Dates & Carrot', emoji: '🥕', price: 350, profit: 70, weight: '700 g', color: '#d0641c' },
   ];
   const names = ['Anil Kumar', 'Beena Joseph', 'Cyriac Mathew', 'Deepa Thomas', 'Eapen George', 'Fathima N.', 'Gigi Paul', 'Hari Menon', 'Indu Raj', 'Jomon K.', 'Kavya S.', 'Lal Varghese'];
   const orders = names.map((n, i) => ({

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#7a3418">
+<title>JSOYA Mambra – Cake Challenge</title>
+<meta property="og:title" content="JSOYA Mambra – Cake Challenge orders">
+<meta property="og:description" content="Live count of cake orders: Pineapple Pudding, Plum, Dates & Carrot.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
+<link rel="stylesheet" href="../style.css">
+<style>
+  header .sub { max-width: 960px; margin: 0 auto; padding: 0 14px 12px; font-size: 13px; opacity: .85; }
+  .kpis.three { grid-template-columns: repeat(3, 1fr); }
+  .kpis.three .k-val { font-size: 22px; }
+  @media (max-width: 380px) { .kpis.three .k-val { font-size: 18px; } }
+  .kpi.profit .k-val { color: var(--paid); }
+  .share-bar { display: flex; height: 12px; border-radius: 99px; overflow: hidden; margin: 12px 0 4px; background: #f1ebe4; }
+  .share-bar span { display: block; height: 100%; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .m-order { display: flex; align-items: baseline; gap: 8px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; }
+  .m-order .o-name { flex: 1; }
+  header { position: static; }
+  .toolbar { top: 0; padding-top: 8px; }
+  .dl { display: flex; justify-content: center; gap: 8px; margin: 18px 0 8px; }
+  .dl .primary { padding: 12px 22px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="brand">🎂 JSOYA Mambra · Cake Challenge</div>
+    <div class="hdr-right"><button id="refreshBtn" class="hbtn" title="Refresh" aria-label="Refresh">⟳</button></div>
+  </div>
+  <div class="sub" id="updated">Loading…</div>
+</header>
+
+<main>
+  <div id="dash"><div class="empty">Loading orders…</div></div>
+
+  <h2>All orders</h2>
+  <div class="toolbar">
+    <input id="search" type="search" placeholder="Search a name" autocomplete="off">
+    <div class="chips" id="cakeChips"></div>
+  </div>
+  <div id="summary" class="summary"></div>
+  <div id="list"></div>
+
+  <div class="dl"><button id="pdfBtn" class="primary">⬇ Download PDF</button></div>
+  <p class="muted center">Names and quantities only. Updates a minute or two after each new order.</p>
+</main>
+<div id="toast" class="toast" hidden></div>
+
+<script src="../pdf.js"></script>
+<script src="jsoya.js"></script>
+</body>
+</html>

@@ -7,4 +7,6 @@ A small phone-friendly site to track cake challenge orders: see all orders, mark
   - Helpers get the *helper key* (orders repo only). The owner also has the *owner key* (orders repo + this repo, to save logins).
   - Removing a person, or giving them a new password, logs them out the next time they open the site. To fully cut someone off, replace the helper key in the People tab.
 - Every change is one commit in the data repo, so the history shows who changed what and when.
+- **Members' page** (`/jsoya/`): view-only, for JSOYA Mambra members. Shows names, cakes, quantities and profit, with no phones or payments. A GitHub Action in the private data repo copies that summary to the public `cake-challenge-public` repo after every change, using a write-only deploy key.
+- **PDF downloads** on both pages (jsPDF and jsPDF-AutoTable, MIT, in `vendor/`). The tracker's PDF also includes phones and payment/delivery status.
 - Open `?demo` to try it with sample data. Nothing is saved in demo mode.
