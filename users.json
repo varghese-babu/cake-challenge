@@ -40,7 +40,17 @@
       "iv": "ZO80VciW+2jJ4tYq",
       "iter": 600000,
       "ct": "2mp1FY6If9+q328dCbGtukCk1PzcgyiYIEkcACMUEVJCeuzEcqq5N8TrhrQLSS9GRQqq3cTToZnJQpEeBfxZLXXi0i+6LFs1cA9GH/j5+qa7Mx+IJiBcjssSa6CRFWWUHfXIL0REC9T4S95DCw/j+cLhQgtgpLLajjQ6Iu8="
+    },
+    {
+      "username": "arun_jsoya",
+      "role": "helper",
+      "id": "mxk76t5liqwncc",
+      "setAt": "2026-12-12T09:13:45.753Z",
+      "salt": "lk2AwA1hVsRfujrnd8dUbA==",
+      "iv": "hgL5tiWt7w0z3ONN",
+      "iter": 600000,
+      "ct": "arx8BT1OF/GK/SMX15LDlorPs7NTO7vEuTspDsC4cxXcKz7NzfHdAzxjgdYKEephedbianfkXvP3fie8Bf4zeDrYEBmRBq4SDPZoEtIgkur9sVlhXVk2hVOc4FiCM6G7J0HUodQK0UDg93FNvg7bVs74e1sHWqI3oKwETxg="
     }
   ],
-  "updatedAt": "2026-12-12T09:13:05.083Z"
+  "updatedAt": "2026-12-12T09:13:46.655Z"
 }
