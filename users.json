@@ -20,7 +20,17 @@
       "iv": "tC36FvHRnQbb28Kx",
       "iter": 600000,
       "ct": "ZxGEUkatYpqS3tHKEnDQpk8nAVL19vWCj53oYcT7a3YdxD8ZvAM1g9ITGzi5mrTV+2fG71Ox4sCPZJGhYXtfOjfdzTNLqol8zItUPddFLG+9hB98ubyaYIilqUhXF5YEDCCcW3xGgVB/IpVyauIdXTzPEIkQZH6Jj6MmU/g="
+    },
+    {
+      "username": "secretary",
+      "role": "helper",
+      "id": "mxk74o8nlhjlvl",
+      "setAt": "2026-12-12T09:12:06.071Z",
+      "salt": "Gng/k+vETB1DBKUPc4L55Q==",
+      "iv": "jcnBj15VeIvQNieB",
+      "iter": 600000,
+      "ct": "dvnDE/F+KMimo57UDgq9e/YOuwcdquMnRo5u+aqESoaVih4lLAnLtIc0NuPET2tiZIBNiZJYTWNdlUpOiT4i3U/24EIoPx2oeRteKD5RWarEmmcpmx6ZIcpA+e6F9j4dQcV5QNTqMMW8ZNdRg5w892IvgPSyS4qW2pmR+hk="
     }
   ],
-  "updatedAt": "2026-12-12T09:11:05.963Z"
+  "updatedAt": "2026-12-12T09:12:07.025Z"
 }
