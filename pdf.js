@@ -38,20 +38,19 @@
       const list = orders.filter(o => o.cake === c.id);
       const qty = list.reduce((a, o) => a + (o.qty || 1), 0);
       const r = { c, list, n: list.length, qty, profit: qty * (c.profit || 0), value: qty * (c.price || 0) };
-      if (admin) {
-        r.paid = list.filter(o => o.paid).reduce((a, o) => a + (o.qty || 1) * (c.price || 0), 0);
-        r.given = list.filter(o => o.given).reduce((a, o) => a + (o.qty || 1), 0);
-      }
+      r.paid = list.filter(o => o.paid).reduce((a, o) => a + (o.qty || 1) * (c.price || 0), 0);
+      r.paidN = list.filter(o => o.paid).length;
+      r.given = list.filter(o => o.given).reduce((a, o) => a + (o.qty || 1), 0);
       return r;
     });
     const sum = k => per.reduce((a, r) => a + r[k], 0);
-    const head = admin ? ['Cake', 'Orders', 'Cakes', 'Profit', 'Value', 'Collected', 'Given'] : ['Cake', 'Orders', 'Cakes', 'Profit'];
+    const head = admin ? ['Cake', 'Orders', 'Cakes', 'Profit', 'Value', 'Collected', 'Given'] : ['Cake', 'Orders', 'Cakes', 'Profit', 'Paid (orders)', 'Given (cakes)'];
     const row = r => admin
       ? [clean(r.c.name), r.n, r.qty, rs(r.profit), rs(r.value), rs(r.paid), `${r.given} / ${r.qty}`]
-      : [clean(r.c.name), r.n, r.qty, rs(r.profit)];
+      : [clean(r.c.name), r.n, r.qty, rs(r.profit), `${r.paidN} / ${r.n}`, `${r.given} / ${r.qty}`];
     const total = admin
       ? ['Total', sum('n'), sum('qty'), rs(sum('profit')), rs(sum('value')), rs(sum('paid')), `${sum('given')} / ${sum('qty')}`]
-      : ['Total', sum('n'), sum('qty'), rs(sum('profit'))];
+      : ['Total', sum('n'), sum('qty'), rs(sum('profit')), `${sum('paidN')} / ${sum('n')}`, `${sum('given')} / ${sum('qty')}`];
     const right = {}; for (let i = 1; i < head.length; i++) right[i] = { halign: 'right' };
     doc.autoTable({
       startY: 80, head: [head], body: per.map(row), foot: [total], theme: 'grid', margin: { left: M, right: M },
@@ -69,13 +68,13 @@
       doc.text(`${rs(r.c.price)} each${r.c.weight ? ' (' + clean(r.c.weight) + ')' : ''}  |  profit ${rs(r.c.profit)} per cake = ${rs(r.profit)}`, M, y + 13);
       doc.setTextColor(20);
       const list = [...r.list].sort((a, b) => (a.no || 0) - (b.no || 0));
-      const h = admin ? ['#', 'Name', 'Phone', 'Qty', 'Amount', 'Paid', 'Given'] : ['#', 'Name', 'Qty'];
+      const h = admin ? ['#', 'Name', 'Phone', 'Qty', 'Amount', 'Paid', 'Given'] : ['#', 'Name', 'Qty', 'Paid', 'Given'];
       const body = list.map(o => admin
         ? [o.no ?? '', clean(o.name), clean(o.phone), o.qty, rs((o.qty || 1) * (r.c.price || 0)), o.paid ? 'Yes' : '-', o.given ? 'Yes' : '-']
-        : [o.no ?? '', clean(o.name), o.qty]);
+        : [o.no ?? '', clean(o.name), o.qty, o.paid ? 'Yes' : '-', o.given ? 'Yes' : '-']);
       const cs = admin
         ? { 0: { cellWidth: 26 }, 3: { halign: 'right', cellWidth: 34 }, 4: { halign: 'right' }, 5: { halign: 'center' }, 6: { halign: 'center' } }
-        : { 0: { cellWidth: 30 }, 2: { halign: 'right', cellWidth: 50 } };
+        : { 0: { cellWidth: 30 }, 2: { halign: 'right', cellWidth: 40 }, 3: { halign: 'center', cellWidth: 55 }, 4: { halign: 'center', cellWidth: 55 } };
       doc.autoTable({
         startY: y + 20, head: [h], body, theme: 'striped', margin: { left: M, right: M },
         styles: { fontSize: 10, cellPadding: 4 }, headStyles: { fillColor: rgb(r.c.color) }, columnStyles: cs,

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#7a3418">
 <title>JSOYA Mambra – Cake Challenge</title>
 <meta property="og:title" content="JSOYA Mambra – Cake Challenge orders">
-<meta property="og:description" content="Live count of cake orders: Pineapple Pudding, Plum, Dates & Carrot.">
+<meta property="og:description" content="Live cake orders with paid and given status: Pineapple Pudding, Plum, Dates & Carrot.">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
 <link rel="stylesheet" href="../style.css">
 <style>
@@ -21,7 +21,14 @@
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
   .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
   .m-order { display: flex; align-items: baseline; gap: 8px; background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 10px; padding: 9px 12px; margin-bottom: 6px; }
-  .m-order .o-name { flex: 1; }
+  .m-order { flex-wrap: wrap; align-items: center; }
+  .m-order .o-name { flex: 1; min-width: 120px; }
+  .sts { display: inline-flex; gap: 6px; margin-left: auto; }
+  .st { font-size: 11px; font-weight: 700; border-radius: 6px; padding: 2px 7px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .st.paid.on { background: var(--paid-bg); border-color: var(--paid); color: var(--paid); }
+  .st.given.on { background: var(--given-bg); border-color: var(--given); color: var(--given); }
+  .kpi[data-status] { cursor: pointer; }
+  .kpi[data-status] .k-sub { font-size: 11px; }
   header { position: static; }
   .toolbar { top: 0; padding-top: 8px; }
   .dl { display: flex; justify-content: center; gap: 8px; margin: 18px 0 8px; }
@@ -44,12 +51,18 @@
   <div class="toolbar">
     <input id="search" type="search" placeholder="Search a name" autocomplete="off">
     <div class="chips" id="cakeChips"></div>
+    <div class="chips" id="statusChips">
+      <button data-status="all" class="active">All</button>
+      <button data-status="unpaid">Not paid</button>
+      <button data-status="notgiven">Not given</button>
+      <button data-status="done">Completed</button>
+    </div>
   </div>
   <div id="summary" class="summary"></div>
   <div id="list"></div>
 
   <div class="dl"><button id="pdfBtn" class="primary">⬇ Download PDF</button></div>
-  <p class="muted center">Names and quantities only. Updates a minute or two after each new order.</p>
+  <p class="muted center">Names, quantities and paid/given status. Updates a minute or two after each change.</p>
 </main>
 <div id="toast" class="toast" hidden></div>
 
