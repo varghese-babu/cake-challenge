@@ -14,14 +14,15 @@
   <div class="bar">
     <div class="brand">🎂 Cake Challenge</div>
     <div class="hdr-right">
-      <span id="sync" class="sync">…</span>
+      <span id="sync" class="sync"></span>
       <button id="refreshBtn" class="hbtn" title="Refresh" aria-label="Refresh">⟳</button>
-      <button id="settingsBtn" class="hbtn" title="Settings" aria-label="Settings">⚙︎</button>
+      <button id="accountBtn" class="hbtn" title="Account" aria-label="Account">👤</button>
     </div>
   </div>
   <nav class="tabs">
     <button data-view="dashboard" class="active">Dashboard</button>
     <button data-view="orders">Orders <span id="ordersCount" class="count"></span></button>
+    <button data-view="users" class="owner-only">People</button>
   </nav>
 </header>
 
@@ -46,6 +47,49 @@
     <div id="summary" class="summary"></div>
     <div id="list"></div>
     <div class="footer-actions"><button id="exportBtn" class="ghost">⬇ Download CSV</button></div>
+  </section>
+
+  <section id="view-users" class="view">
+    <div class="card">
+      <h3>Add a person</h3>
+      <p class="muted">Create a username and password for each helper. Send them privately.</p>
+      <form id="addUserForm" class="grid-form" novalidate>
+        <label class="field"><span class="lbl">Username</span>
+          <input name="username" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="e.g. anu">
+        </label>
+        <label class="field"><span class="lbl">Password</span>
+          <span class="pw-row"><input name="password" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="ghost" id="genPw">Generate</button></span>
+        </label>
+        <p class="err" id="addUserErr"></p>
+        <button type="submit" class="primary" id="addUserBtn">Add person</button>
+      </form>
+    </div>
+
+    <div id="shareBox" class="card share" hidden>
+      <h3>Send these login details</h3>
+      <pre id="shareText"></pre>
+      <div class="dlg-actions">
+        <button type="button" class="primary" id="copyShare">Copy</button>
+        <button type="button" class="ghost" id="nativeShare">Share…</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="closeShare">Done</button>
+      </div>
+      <p class="muted">The password is not shown again. If it's lost, set a new password.</p>
+    </div>
+
+    <h2>People with access</h2>
+    <div id="userList"><div class="empty">Loading…</div></div>
+
+    <details class="card">
+      <summary>Remove someone completely (replace the helper key)</summary>
+      <p class="muted">Removing a person stops the site from working for them. To be fully sure they can't reach the data, replace the helper key: create a new one, paste it here, then delete the old one on GitHub. Every helper then needs a new password from you.</p>
+      <form id="rotateForm" class="grid-form" novalidate>
+        <label class="field"><span class="lbl">New helper key</span><input name="helperKey" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+        <label class="field"><span class="lbl">Your password</span><input name="password" type="password" autocomplete="current-password"></label>
+        <p class="err" id="rotateErr"></p>
+        <button type="submit" class="primary" id="rotateBtn">Replace helper key</button>
+      </form>
+    </details>
   </section>
 </main>
 
@@ -82,7 +126,7 @@
     </div>
     <p class="err" id="orderErr"></p>
     <div class="dlg-actions">
-      <button type="button" id="delBtn" class="danger">Delete</button>
+      <button type="button" id="delBtn" class="danger owner-only">Delete</button>
       <span class="spacer"></span>
       <button type="button" id="orderCancel" class="ghost">Cancel</button>
       <button type="submit" class="primary">Save</button>
@@ -90,37 +134,56 @@
   </form>
 </dialog>
 
-<dialog id="setupDlg">
-  <form id="setupForm" novalidate>
-    <h3>Connect to the orders</h3>
-    <p class="muted">Enter your name and the access key. You only need to do this once on each phone or laptop.</p>
-    <label class="field"><span class="lbl">Your name</span>
-      <input name="user" required autocomplete="name" placeholder="Shown in the update history">
+<dialog id="loginDlg">
+  <form id="loginForm" novalidate>
+    <h3>🎂 Log in</h3>
+    <label class="field"><span class="lbl">Username</span>
+      <input name="username" autocomplete="username" autocapitalize="none" spellcheck="false">
     </label>
-    <label class="field"><span class="lbl">Access key</span>
-      <input name="token" type="password" autocomplete="off" placeholder="github_pat_…">
+    <label class="field"><span class="lbl">Password</span>
+      <input name="password" type="password" autocomplete="current-password">
     </label>
+    <p class="err" id="loginErr"></p>
+    <button type="submit" class="primary" id="loginBtn">Log in</button>
+    <p class="muted center">You stay logged in on this device. Ask the owner if you don't have a login.</p>
+    <button type="button" class="linkbtn" id="ownerSetupLink" hidden>First time? Set up the owner account</button>
+  </form>
+</dialog>
+
+<dialog id="ownerDlg">
+  <form id="ownerForm" novalidate>
+    <h3>Owner setup (one time)</h3>
+    <p class="muted">Create your own login, and paste the two GitHub access keys. The keys are locked with your password before they're saved.</p>
+    <label class="field"><span class="lbl">Your username</span><input name="username" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+    <label class="field"><span class="lbl">Your password <i>(at least 10 characters)</i></span><input name="password" type="password" autocomplete="new-password"></label>
+    <label class="field"><span class="lbl">Owner key</span><input name="ownerKey" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+    <label class="field"><span class="lbl">Helper key</span><input name="helperKey" type="password" autocomplete="off" placeholder="github_pat_…"></label>
     <details>
-      <summary>How to get an access key (owner only)</summary>
+      <summary>How to create the two keys</summary>
+      <p>On GitHub, open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Settings → Fine-grained tokens → Generate new token</a> twice:</p>
       <ol>
-        <li>Open <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">GitHub → New fine-grained token</a>.</li>
-        <li>Name it <b>Cake orders</b> and choose an expiry date after the challenge ends.</li>
-        <li>Under <b>Repository access</b>, choose <b>Only select repositories</b>, then pick <b>cake-challenge-data</b>.</li>
-        <li>Under <b>Permissions → Repository permissions</b>, set <b>Contents</b> to <b>Read and write</b>.</li>
-        <li>Generate the token, copy it, and paste it here. Send it privately to helpers.</li>
+        <li><b>Owner key</b>: name it <i>Cake owner</i>. Under <b>Only select repositories</b>, pick <b>cake-challenge</b> and <b>cake-challenge-data</b>. Set <b>Contents</b> to <b>Read and write</b>.</li>
+        <li><b>Helper key</b>: name it <i>Cake helpers</i>. Pick <b>cake-challenge-data</b> only. Set <b>Contents</b> to <b>Read and write</b>.</li>
       </ol>
+      <p>Set each key to expire after the challenge ends.</p>
     </details>
-    <details>
-      <summary>Advanced</summary>
-      <label class="field"><span class="lbl">GitHub owner</span><input name="owner" autocomplete="off"></label>
-      <label class="field"><span class="lbl">Data repository</span><input name="repo" autocomplete="off"></label>
-    </details>
-    <p class="err" id="setupErr"></p>
+    <p class="err" id="ownerErr"></p>
     <div class="dlg-actions">
-      <button type="button" id="setupForget" class="danger">Disconnect</button>
       <span class="spacer"></span>
-      <button type="button" id="setupCancel" class="ghost">Cancel</button>
-      <button type="submit" class="primary" id="setupSubmit">Connect</button>
+      <button type="button" class="ghost" id="ownerCancel">Back</button>
+      <button type="submit" class="primary" id="ownerBtn">Create owner account</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="accountDlg">
+  <form method="dialog">
+    <h3>Account</h3>
+    <p>Logged in as <b id="accName"></b> <span id="accRole" class="badge"></span></p>
+    <div class="dlg-actions">
+      <button type="button" class="danger" id="logoutBtn">Log out</button>
+      <span class="spacer"></span>
+      <button class="ghost">Close</button>
     </div>
   </form>
 </dialog>

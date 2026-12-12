@@ -1,57 +1,89 @@
 'use strict';
 /* Cake Challenge order tracker.
- * The site holds no order data. Orders live in orders.json in a PRIVATE GitHub repo
- * and are read/written through the GitHub Contents API using a fine-grained access key
- * saved in this browser only. Every change is one commit, so the repo keeps full history. */
+ * - Orders live in orders.json in a PRIVATE GitHub repo (cake-challenge-data).
+ * - Logins live in users.json in this (public) site repo. Each entry holds a GitHub
+ *   access key locked (AES-GCM) with a key derived from that person's password
+ *   (PBKDF2-SHA256, 600k rounds). Without the password the entry is useless.
+ *   Helpers get the "helper key" (orders repo only). The owner also gets the
+ *   "owner key", which can update users.json.
+ * - Every change is one commit, so GitHub keeps the full history. */
 
-const DEFAULTS = { owner: 'varghese-babu', repo: 'cake-challenge-data', path: 'orders.json', branch: 'main', user: '', token: '' };
-const LS_KEY = 'cc-config-v1';
+const DATA = { owner: 'varghese-babu', repo: 'cake-challenge-data', path: 'orders.json', branch: 'main' };
+const SITE = { owner: 'varghese-babu', repo: 'cake-challenge', path: 'users.json', branch: 'main' };
+const PBKDF2_ITER = 600000;
+const LS_KEY = 'cc-session-v2';
 const store = typeof localStorage !== 'undefined' ? localStorage : { getItem() { return null; }, setItem() {}, removeItem() {} };
 const DEMO = typeof location !== 'undefined' && new URLSearchParams(location.search).has('demo');
 
-let cfg = loadCfg();
-function loadCfg() {
-  try { return Object.assign({}, DEFAULTS, JSON.parse(store.getItem(LS_KEY) || '{}')); }
-  catch { return { ...DEFAULTS }; }
-}
-function saveCfg() { store.setItem(LS_KEY, JSON.stringify(cfg)); }
+/* session: { username, role, entryId, token, ownerKey, helperKey, usersSeenAt } */
+let cfg = loadSession();
+function loadSession() { try { return JSON.parse(store.getItem(LS_KEY) || '{}'); } catch { return {}; } }
+function saveSession() { store.setItem(LS_KEY, JSON.stringify(cfg)); }
+function clearSession() { cfg = {}; store.removeItem(LS_KEY); }
 function setCfg(o) { Object.assign(cfg, o); }
 
-/* ---------- encoding (UTF-8 safe base64) ---------- */
-function b64encode(str) {
-  const bytes = new TextEncoder().encode(str);
+/* ---------- encoding ---------- */
+const enc = new TextEncoder();
+function bytesToB64(bytes) {
   let bin = '';
   for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
   return btoa(bin);
 }
-function b64decode(b64) {
-  const bin = atob(b64.replace(/\s/g, ''));
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new TextDecoder().decode(bytes);
+const b64ToBytes = b64 => { const bin = atob(b64.replace(/\s/g, '')); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+const b64encode = str => bytesToB64(enc.encode(str));
+const b64decode = b64 => new TextDecoder().decode(b64ToBytes(b64));
+
+/* ---------- password locking ---------- */
+async function deriveKey(password, salt, iter) {
+  const base = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
 }
+async function seal(username, password, payload) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt, PBKDF2_ITER);
+  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: enc.encode(username) }, key, enc.encode(JSON.stringify(payload)));
+  return { salt: bytesToB64(salt), iv: bytesToB64(iv), iter: PBKDF2_ITER, ct: bytesToB64(new Uint8Array(ct)) };
+}
+async function unseal(entry, password) {
+  const key = await deriveKey(password, b64ToBytes(entry.salt), entry.iter);
+  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64ToBytes(entry.iv), additionalData: enc.encode(entry.username) }, key, b64ToBytes(entry.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function makeEntry(username, password, role, payload) {
+  return { username, role, id: newId(), setAt: new Date().toISOString(), ...(await seal(username, password, payload)) };
+}
+function generatePassword() {
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789';      // no look-alikes (i, l, o, 0, 1)
+  const r = crypto.getRandomValues(new Uint8Array(12));
+  const s = Array.from(r, b => abc[b % abc.length]).join('');
+  return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8);
+}
+const normUser = u => String(u || '').trim().toLowerCase();
+const validUser = u => /^[a-z0-9._-]{2,30}$/.test(u);
 
 /* ---------- GitHub API ---------- */
 class ApiError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
 
 function friendly(e) {
+  if (e.status === -1) return e.message;                     // already a plain message
   if (e.status === 0) return 'No internet connection. The change was not saved.';
-  if (e.status === 401) return 'The access key is wrong or has expired. Open ⚙︎ Settings and paste a new one.';
-  if (e.status === 404) return `Can't find the orders. Check that the access key has access to ${cfg.owner}/${cfg.repo}.`;
-  if (e.status === 403) return 'GitHub refused the change. The access key needs Contents: Read and write.';
+  if (e.status === 401) return 'Your login no longer works (the access key was replaced or expired). Ask the owner for a new password.';
+  if (e.status === 404) return "Can't reach the orders. The access key may not have access. Ask the owner.";
+  if (e.status === 403) return 'GitHub refused the change (missing permission or too many requests). Try again in a minute.';
   if (e.status === 409) return e.message;
   return 'Something went wrong: ' + (e.message || 'unknown error').slice(0, 140);
 }
 
-async function api(path, opts = {}) {
+async function api(path, opts = {}, token = cfg.token) {
   try {
     return await fetch('https://api.github.com' + path, {
       cache: 'no-store',
       ...opts,
       headers: {
         Accept: 'application/vnd.github+json',
-        Authorization: 'Bearer ' + cfg.token,
         'X-GitHub-Api-Version': '2022-11-28',
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
         ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       },
     });
@@ -59,40 +91,169 @@ async function api(path, opts = {}) {
     throw new ApiError(0, 'offline');
   }
 }
-const repoPath = () => `/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}`;
-const contentsPath = () => repoPath() + '/contents/' + cfg.path.split('/').map(encodeURIComponent).join('/');
-
+const repoPath = t => `/repos/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.repo)}`;
+const contentsPath = t => repoPath(t) + '/contents/' + t.path.split('/').map(encodeURIComponent).join('/');
 async function errorOf(r) {
   let msg = r.statusText;
   try { msg = (await r.json()).message || msg; } catch {}
   return new ApiError(r.status, msg);
 }
-
-async function fetchFile() {
-  const r = await api(contentsPath() + '?ref=' + encodeURIComponent(cfg.branch));
+async function getJson(t, token) {
+  const r = await api(contentsPath(t) + '?ref=' + encodeURIComponent(t.branch), {}, token);
   if (!r.ok) throw await errorOf(r);
   const j = await r.json();
   return { data: JSON.parse(b64decode(j.content)), sha: j.sha };
 }
-
-async function putFile(obj, sha, message) {
-  const r = await api(contentsPath(), {
+async function putJson(t, token, obj, sha, message) {
+  const r = await api(contentsPath(t), {
     method: 'PUT',
-    body: JSON.stringify({ message, content: b64encode(JSON.stringify(obj, null, 2) + '\n'), sha, branch: cfg.branch }),
-  });
+    body: JSON.stringify({ message, content: b64encode(JSON.stringify(obj, null, 2) + '\n'), sha, branch: t.branch }),
+  }, token);
   if (r.ok) return { ok: true, sha: (await r.json()).content.sha };
-  if (r.status === 409 || r.status === 422) return { ok: false };   // file changed since we read it
+  if (r.status === 409 || r.status === 422) return { ok: false };   // changed since we read it
   throw await errorOf(r);
 }
+const fetchFile = () => getJson(DATA, cfg.token);
+const putFile = (obj, sha, message) => putJson(DATA, cfg.token, obj, sha, message);
 
 async function fetchActivity() {
   if (DEMO) return demoActivity.slice(0, 12);
-  const r = await api(`${repoPath()}/commits?path=${encodeURIComponent(cfg.path)}&sha=${encodeURIComponent(cfg.branch)}&per_page=12`);
+  const r = await api(`${repoPath(DATA)}/commits?path=${encodeURIComponent(DATA.path)}&sha=${encodeURIComponent(DATA.branch)}&per_page=12`);
   if (!r.ok) return [];
   return (await r.json()).map(c => ({ msg: c.commit.message.split('\n')[0], at: c.commit.committer.date }));
 }
 
-/* ---------- sync engine ----------
+/* ---------- users file ---------- */
+const EMPTY_USERS = () => ({ version: 1, users: [] });
+async function loadUsers() {
+  // Freshest copy from the API (works without a key for a public repo)…
+  try { return (await getJson(SITE, cfg.ownerKey || '')).data; }
+  catch (e) { if (e.status === 404) return EMPTY_USERS(); }
+  // …or, if the API is busy, the copy GitHub Pages serves (can be a minute old).
+  if (typeof location !== 'undefined') {
+    try {
+      const r = await fetch('users.json?t=' + Date.now(), { cache: 'no-store' });
+      if (r.status === 404) return EMPTY_USERS();
+      if (r.ok) return await r.json();
+    } catch {}
+  }
+  throw new ApiError(0, 'offline');
+}
+async function saveUsers(message, fn) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    let cur;
+    try { cur = await getJson(SITE, cfg.ownerKey); }
+    catch (e) { if (e.status !== 404) throw e; cur = { data: EMPTY_USERS(), sha: undefined }; }
+    const next = clone(cur.data);
+    if (fn(next) === false) return cur.data;      // nothing to change
+    next.updatedAt = new Date().toISOString();
+    const res = await putJson(SITE, cfg.ownerKey, next, cur.sha, (cfg.username ? cfg.username + ': ' : '') + message);
+    if (res.ok) {
+      cfg.usersSeenAt = next.updatedAt;
+      const me = next.users.find(u => u.username === cfg.username);
+      if (me) cfg.entryId = me.id;
+      saveSession();
+      return next;
+    }
+  }
+  throw new ApiError(409, 'Someone else was changing logins at the same moment. Please try again.');
+}
+
+async function login(username, password) {
+  username = normUser(username);
+  const users = await loadUsers();
+  const entry = users.users.find(u => u.username === username);
+  if (entry && !entry.ct) throw new ApiError(-1, 'Your password needs to be reset. Ask the owner for a new one.');
+  let p = null;
+  if (entry) { try { p = await unseal(entry, password); } catch {} }
+  if (!p) throw new ApiError(-1, 'Wrong username or password.');
+  const isOwner = entry.role === 'owner';
+  const session = {
+    username, role: entry.role, entryId: entry.id, usersSeenAt: users.updatedAt || '',
+    token: isOwner ? p.ownerKey : p.helperKey,
+    ownerKey: isOwner ? p.ownerKey : '', helperKey: isOwner ? p.helperKey : '',
+  };
+  const prev = cfg; cfg = session;
+  try { await fetchFile(); }                        // make sure the key still works
+  catch (e) { cfg = prev; if (e.status === 401 || e.status === 404) throw new ApiError(-1, 'Your login no longer works. Ask the owner for a new password.'); throw e; }
+  saveSession();
+  return session;
+}
+
+/* Still allowed? false when the person was removed or their password was changed. */
+async function checkSession() {
+  try {
+    const u = await loadUsers();
+    if (cfg.usersSeenAt && (!u.updatedAt || u.updatedAt < cfg.usersSeenAt)) return true; // older copy, can't tell
+    const me = u.users.find(x => x.username === cfg.username);
+    return !!(me && me.id === cfg.entryId);
+  } catch { return true; }
+}
+
+async function setupOwner(username, password, ownerKey, helperKey) {
+  username = normUser(username);
+  if (!validUser(username)) throw new ApiError(-1, 'Username: 2–30 letters, numbers, dot, dash or underscore.');
+  if (password.length < 10) throw new ApiError(-1, 'Password must be at least 10 characters.');
+  const check = async (key, label) => {
+    try { await getJson(DATA, key); }
+    catch (e) { throw new ApiError(-1, `${label} can't read the orders (${e.status === 0 ? 'offline' : 'GitHub said ' + e.status}). Check it has access to cake-challenge-data.`); }
+  };
+  await check(ownerKey, 'The owner key');
+  await check(helperKey, 'The helper key');
+  const existing = await loadUsers();
+  if (existing.users.some(u => u.role === 'owner')) throw new ApiError(-1, 'An owner account already exists. Log in instead.');
+  const entry = await makeEntry(username, password, 'owner', { ownerKey, helperKey });
+  cfg = { username, role: 'owner', entryId: entry.id, token: ownerKey, ownerKey, helperKey };
+  try {
+    await saveUsers('Owner account created', d => { d.users = d.users.filter(u => u.username !== username); d.users.unshift(entry); });
+  } catch (e) {
+    cfg = {};
+    if (e.status === 401 || e.status === 403 || e.status === 404) throw new ApiError(-1, "The owner key can't save logins. Check it also has Contents: Read and write on cake-challenge.");
+    throw e;
+  }
+  return cfg;
+}
+
+async function addUser(username, password) {
+  username = normUser(username);
+  if (!validUser(username)) throw new ApiError(-1, 'Username: 2–30 letters, numbers, dot, dash or underscore.');
+  if (password.length < 10) throw new ApiError(-1, 'Password must be at least 10 characters. Tap Generate for a strong one.');
+  const entry = await makeEntry(username, password, 'helper', { helperKey: cfg.helperKey });
+  let clash = false;
+  await saveUsers(`Added ${username}`, d => {
+    if (d.users.some(u => u.username === username)) { clash = true; return false; }
+    d.users.push(entry);
+  });
+  if (clash) throw new ApiError(-1, `${username} already exists. Use "New password" on their row instead.`);
+}
+async function resetPassword(username, password) {
+  const users = await loadUsers();
+  const u = users.users.find(x => x.username === username);
+  if (!u) throw new ApiError(-1, 'That person no longer exists.');
+  const payload = u.role === 'owner' ? { ownerKey: cfg.ownerKey, helperKey: cfg.helperKey } : { helperKey: cfg.helperKey };
+  const entry = await makeEntry(username, password, u.role, payload);
+  await saveUsers(`New password for ${username}`, d => { d.users = d.users.map(x => (x.username === username ? entry : x)); });
+}
+async function removeUser(username) {
+  await saveUsers(`Removed ${username}`, d => { d.users = d.users.filter(x => x.username !== username || x.role === 'owner'); });
+}
+async function replaceHelperKey(newKey, ownerPassword) {
+  const users = await loadUsers();
+  const me = users.users.find(u => u.username === cfg.username);
+  try { await unseal(me, ownerPassword); } catch { throw new ApiError(-1, 'Your password is not right.'); }
+  try { await getJson(DATA, newKey); } catch { throw new ApiError(-1, "The new helper key can't read the orders. Check it has access to cake-challenge-data."); }
+  const mine = await makeEntry(cfg.username, ownerPassword, 'owner', { ownerKey: cfg.ownerKey, helperKey: newKey });
+  await saveUsers('Replaced the helper key', d => {
+    d.users = d.users.map(u => {
+      if (u.username === cfg.username) return mine;
+      if (u.role === 'owner') return u;
+      return { username: u.username, role: u.role, id: newId(), needsReset: true };
+    });
+  });
+  cfg.helperKey = newKey; saveSession();
+}
+
+/* ---------- order sync engine ----------
  * server = last version known to be on GitHub. data = what the screen shows
  * (server + changes still being saved). Each change is a function applied to the
  * latest server copy; if someone else saved first, we re-read and re-apply it. */
@@ -114,7 +275,7 @@ function mutate(message, fn) {
     .then(() => true, e => { hooks.error(friendly(e), e.status); return false; })
     .then(ok => {
       pending--;
-      if (pending === 0) { data = clone(server.data); hooks.render(); if (ok) hooks.saved(); }
+      if (pending === 0 && server) { data = clone(server.data); hooks.render(); if (ok) hooks.saved(); }
       return ok;
     });
   queue = p;
@@ -123,7 +284,7 @@ function mutate(message, fn) {
 
 async function persist(message, fn) {
   hooks.status('saving');
-  const msg = (cfg.user ? cfg.user + ': ' : '') + message;
+  const msg = (cfg.username ? cfg.username + ': ' : '') + message;
   if (DEMO) {
     const next = clone(server.data); fn(next); stamp(next);
     server = { data: next, sha: 'demo' };
@@ -159,7 +320,7 @@ async function refresh() {
 /* ---------- domain helpers ---------- */
 const cakeById = (d, id) => d.cakes.find(c => c.id === id) || { id, name: id, price: 0, emoji: '🎂', color: '#999' };
 const amountOf = (d, o) => o.qty * cakeById(d, o.cake).price;
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const nextNo = (d, cake) => Math.max(0, ...d.orders.filter(o => o.cake === cake).map(o => o.no || 0)) + 1;
 
 function stats(d, orders) {
@@ -176,9 +337,10 @@ function stats(d, orders) {
 
 if (typeof module !== 'undefined') {
   module.exports = {
-    setCfg, fetchFile, putFile, mutate, refresh, hooks, stats, nextNo, newId, b64encode, b64decode,
+    DATA, SITE, setCfg, getCfg: () => cfg, fetchFile, putFile, mutate, refresh, hooks, stats, nextNo, newId,
+    b64encode, b64decode, seal, unseal, generatePassword, loadUsers, saveUsers, login, checkSession,
+    setupOwner, addUser, resetPassword, removeUser, replaceHelperKey,
     getServer: () => server, getData: () => data, setServer: s => { server = s; data = clone(s.data); },
-    idle: () => queue,
   };
 }
 
@@ -190,11 +352,12 @@ function boot() {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const inr = n => '₹' + Number(n).toLocaleString('en-IN');
   const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  const isOwner = () => cfg.role === 'owner';
   const filters = { cake: 'all', status: 'all', q: '' };
-  let view = 'dashboard';
   let editingId = null;
   let activity = null;
   let lastSync = null;
+  const siteUrl = location.origin + location.pathname.replace(/index\.html$/, '');
 
   /* ----- status + toast ----- */
   const syncEl = $('#sync');
@@ -206,8 +369,8 @@ function boot() {
   };
   hooks.error = (msg, status) => {
     syncEl.className = 'sync error'; syncEl.textContent = 'Not saved';
+    if (status === 401) return logout(msg);
     toast(msg, true);
-    if (status === 401 || status === 404) openSetup(msg);
   };
   hooks.render = render;
   hooks.saved = loadActivity;
@@ -218,15 +381,26 @@ function boot() {
     t.textContent = msg; t.className = 'toast' + (isError ? ' error' : ''); t.hidden = false;
     clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.hidden = true), isError ? 6000 : 2200);
   }
+  async function busy(btn, fn) {
+    btn.disabled = true;
+    try { return await fn(); } finally { btn.disabled = false; }
+  }
 
   /* ----- views ----- */
   function setView(v) {
-    view = v;
+    if (v === 'users' && !isOwner() && !DEMO) v = 'dashboard';
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
     document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+    $('#fab').style.display = v === 'users' ? 'none' : '';
+    if (v === 'users') renderUsers();
     window.scrollTo(0, 0);
   }
   document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+
+  function applyRole() {
+    document.body.classList.toggle('owner', isOwner() || DEMO);
+    document.body.classList.toggle('locked', !cfg.token && !DEMO);
+  }
 
   function render() {
     if (!data) return;
@@ -337,22 +511,17 @@ function boot() {
     $('#cakeChips').innerHTML = [`<button data-cake="all" class="${filters.cake === 'all' ? 'active' : ''}">All cakes</button>`]
       .concat(data.cakes.map(c => `<button data-cake="${esc(c.id)}" class="${filters.cake === c.id ? 'active' : ''}">${esc(c.emoji)} ${esc(c.name)}</button>`)).join('');
     document.querySelectorAll('#statusChips button').forEach(b => b.classList.toggle('active', b.dataset.status === filters.status));
-
     const list = data.orders.filter(matches);
     const s = stats(data, list);
-    $('#summary').textContent = list.length
-      ? `${list.length} orders · ${s.cakes} cakes · ${inr(s.amount)} (${inr(s.paidAmt)} paid)`
-      : '';
-    let html = '';
-    if (!list.length) html = '<div class="empty">No orders match.</div>';
+    $('#summary').textContent = list.length ? `${list.length} orders · ${s.cakes} cakes · ${inr(s.amount)} (${inr(s.paidAmt)} paid)` : '';
+    let html = list.length ? '' : '<div class="empty">No orders match.</div>';
     for (const c of data.cakes) {
       const group = list.filter(o => o.cake === c.id).sort((a, b) => (a.no || 0) - (b.no || 0));
       if (!group.length) continue;
       if (filters.cake === 'all') html += `<div class="group-h">${esc(c.emoji)} ${esc(c.name)} <span>${group.length} orders</span></div>`;
       html += group.map(o => orderHtml(o, false)).join('');
     }
-    const orphans = list.filter(o => !data.cakes.some(c => c.id === o.cake));
-    html += orphans.map(o => orderHtml(o, true)).join('');
+    html += list.filter(o => !data.cakes.some(c => c.id === o.cake)).map(o => orderHtml(o, true)).join('');
     $('#list').innerHTML = html;
   }
   $('#cakeChips').addEventListener('click', e => { const b = e.target.closest('[data-cake]'); if (b) { filters.cake = b.dataset.cake; renderOrders(); } });
@@ -366,37 +535,33 @@ function boot() {
     const act = b.dataset.act;
     if (act === 'edit') return openOrder(o);
     const val = !o[act];
-    const cake = cakeById(data, o.cake).name;
-    mutate(`${val ? 'Marked' : 'Unmarked'} ${act}: ${o.name} (${cake})`, d => {
+    mutate(`${val ? 'Marked' : 'Unmarked'} ${act}: ${o.name} (${cakeById(data, o.cake).name})`, d => {
       const x = d.orders.find(x => x.id === id);
       if (x) { x[act] = val; x[act + 'At'] = val ? new Date().toISOString() : null; }
     });
   });
 
-  /* ----- add / edit dialog ----- */
+  /* ----- add / edit order ----- */
   const dlg = $('#orderDlg'), form = $('#orderForm');
-  function cakeSeg(selected) {
-    $('#cakeSeg').innerHTML = data.cakes.map(c =>
-      `<label><input type="radio" name="cake" value="${esc(c.id)}" ${c.id === selected ? 'checked' : ''}>${esc(c.emoji)} ${esc(c.name)}<small>${inr(c.price)}</small></label>`).join('');
-  }
   function updateAmount() {
-    const cake = form.cake?.value;
+    const c = data.cakes.find(c => c.id === form.cake?.value);
     const qty = Math.max(1, parseInt(form.qty.value, 10) || 1);
-    const c = data.cakes.find(c => c.id === cake);
     $('#orderAmount').textContent = c ? inr(c.price * qty) : '';
   }
   function openOrder(o) {
     if (!data) return;
     editingId = o ? o.id : null;
     $('#orderTitle').textContent = o ? 'Edit order' : 'New order';
-    cakeSeg(o ? o.cake : (filters.cake !== 'all' ? filters.cake : data.cakes[0].id));
+    const sel = o ? o.cake : (filters.cake !== 'all' ? filters.cake : data.cakes[0].id);
+    $('#cakeSeg').innerHTML = data.cakes.map(c =>
+      `<label><input type="radio" name="cake" value="${esc(c.id)}" ${c.id === sel ? 'checked' : ''}>${esc(c.emoji)} ${esc(c.name)}<small>${inr(c.price)}</small></label>`).join('');
     form.name.value = o?.name || '';
     form.phone.value = o?.phone || '';
     form.qty.value = o?.qty || 1;
     form.notes.value = o?.notes || '';
     form.paid.checked = !!o?.paid;
     form.given.checked = !!o?.given;
-    $('#delBtn').style.display = o ? '' : 'none';
+    $('#delBtn').hidden = !o;
     $('#orderErr').textContent = '';
     updateAmount();
     dlg.showModal();
@@ -444,7 +609,7 @@ function boot() {
     dlg.close();
   });
   $('#delBtn').addEventListener('click', () => {
-    const o = data.orders.find(x => x.id === editingId); if (!o) return;
+    const o = data.orders.find(x => x.id === editingId); if (!o || !(isOwner() || DEMO)) return;
     if (!confirm(`Delete the order for ${o.name}? This can't be undone here.`)) return;
     const id = o.id;
     mutate(`Deleted: ${o.name} (${cakeById(data, o.cake).name})`, d => { d.orders = d.orders.filter(x => x.id !== id); });
@@ -452,50 +617,165 @@ function boot() {
     toast('Order deleted');
   });
 
-  /* ----- setup / settings ----- */
-  const sdlg = $('#setupDlg'), sform = $('#setupForm');
-  function openSetup(err) {
-    if (DEMO) return toast('Demo mode: settings are turned off.');
-    sform.user.value = cfg.user || '';
-    sform.token.value = '';
-    sform.token.placeholder = cfg.token ? 'Saved. Leave blank to keep it.' : 'github_pat_…';
-    sform.owner.value = cfg.owner; sform.repo.value = cfg.repo;
-    $('#setupErr').textContent = err || '';
-    $('#setupForget').style.display = cfg.token ? '' : 'none';
-    $('#setupCancel').style.display = cfg.token ? '' : 'none';
-    if (!sdlg.open) sdlg.showModal();
+  /* ----- login ----- */
+  const ldlg = $('#loginDlg'), lform = $('#loginForm');
+  async function showLogin(msg) {
+    applyRole();
+    $('#loginErr').textContent = msg || '';
+    lform.password.value = '';
+    if (!ldlg.open) ldlg.showModal();
+    $('#ownerSetupLink').hidden = true;
+    try { const u = await loadUsers(); $('#ownerSetupLink').hidden = u.users.some(x => x.role === 'owner'); } catch {}
   }
-  sdlg.addEventListener('cancel', e => { if (!cfg.token) e.preventDefault(); });
-  $('#settingsBtn').addEventListener('click', () => openSetup());
-  $('#setupCancel').addEventListener('click', () => sdlg.close());
-  $('#setupForget').addEventListener('click', () => {
-    if (!confirm('Remove the access key from this device?')) return;
-    cfg.token = ''; saveCfg(); server = data = null;
-    $('#view-dashboard').innerHTML = '<div class="empty">Not connected.</div>'; $('#list').innerHTML = '';
-    openSetup();
-  });
-  sform.addEventListener('submit', async e => {
+  ldlg.addEventListener('cancel', e => e.preventDefault());
+  lform.addEventListener('submit', e => {
     e.preventDefault();
-    const user = sform.user.value.trim();
-    const token = sform.token.value.trim() || cfg.token;
-    if (!user) { $('#setupErr').textContent = 'Please enter your name.'; return; }
-    if (!token) { $('#setupErr').textContent = 'Please paste the access key.'; return; }
-    const prev = { ...cfg };
-    Object.assign(cfg, { user, token, owner: sform.owner.value.trim() || DEFAULTS.owner, repo: sform.repo.value.trim() || DEFAULTS.repo });
-    $('#setupSubmit').disabled = true; $('#setupErr').textContent = 'Checking…';
-    try {
-      server = await fetchFile();
-      data = clone(server.data);
-      saveCfg(); sdlg.close(); hooks.status('saved'); render(); loadActivity();
-      toast('Connected. Welcome, ' + user + '!');
-    } catch (err) {
-      Object.assign(cfg, prev);
-      $('#setupErr').textContent = friendly(err);
-    } finally { $('#setupSubmit').disabled = false; }
+    const u = lform.username.value, p = lform.password.value;
+    if (!u.trim() || !p) { $('#loginErr').textContent = 'Enter your username and password.'; return; }
+    $('#loginErr').textContent = 'Checking…';
+    busy($('#loginBtn'), async () => {
+      try { await login(u, p); }
+      catch (err) { $('#loginErr').textContent = friendly(err); return; }
+      ldlg.close();
+      afterLogin();
+      toast('Welcome, ' + cfg.username + '!');
+    });
+  });
+  function afterLogin() {
+    applyRole();
+    data = server = null; activity = null;
+    $('#view-dashboard').innerHTML = '<div class="empty">Loading orders…</div>';
+    refresh();
+  }
+  function logout(msg) {
+    clearSession();
+    data = server = null;
+    $('#view-dashboard').innerHTML = ''; $('#list').innerHTML = ''; $('#ordersCount').textContent = '';
+    syncEl.textContent = ''; syncEl.className = 'sync';
+    document.querySelectorAll('dialog[open]').forEach(d => d.close());
+    setView('dashboard');
+    showLogin(msg);
+  }
+
+  /* ----- owner setup ----- */
+  const odlg = $('#ownerDlg'), oform = $('#ownerForm');
+  $('#ownerSetupLink').addEventListener('click', () => { ldlg.close(); $('#ownerErr').textContent = ''; odlg.showModal(); });
+  $('#ownerCancel').addEventListener('click', () => { odlg.close(); showLogin(); });
+  odlg.addEventListener('cancel', e => { e.preventDefault(); odlg.close(); showLogin(); });
+  oform.addEventListener('submit', e => {
+    e.preventDefault();
+    const f = { u: oform.username.value, p: oform.password.value, ok: oform.ownerKey.value.trim(), hk: oform.helperKey.value.trim() };
+    if (!f.u.trim() || !f.p || !f.ok || !f.hk) { $('#ownerErr').textContent = 'Please fill in all four boxes.'; return; }
+    if (f.ok === f.hk) { $('#ownerErr').textContent = 'The owner key and helper key must be two different keys.'; return; }
+    $('#ownerErr').textContent = 'Checking the keys…';
+    busy($('#ownerBtn'), async () => {
+      try { await setupOwner(f.u, f.p, f.ok, f.hk); }
+      catch (err) { $('#ownerErr').textContent = friendly(err); return; }
+      oform.reset(); odlg.close();
+      afterLogin();
+      toast('Owner account ready. Add helpers in the People tab.');
+    });
+  });
+
+  /* ----- account ----- */
+  $('#accountBtn').addEventListener('click', () => {
+    if (DEMO) return toast('Demo mode: you are not logged in.');
+    if (!cfg.token) return showLogin();
+    $('#accName').textContent = cfg.username;
+    $('#accRole').textContent = cfg.role; $('#accRole').className = 'badge ' + cfg.role;
+    $('#accountDlg').showModal();
+  });
+  $('#logoutBtn').addEventListener('click', () => { if (confirm('Log out on this device?')) logout(); });
+
+  /* ----- people (owner) ----- */
+  async function renderUsers() {
+    const el = $('#userList');
+    if (DEMO) { el.innerHTML = '<div class="empty">Logins are not available in demo mode.</div>'; return; }
+    el.innerHTML = '<div class="empty">Loading…</div>';
+    let u;
+    try { u = await loadUsers(); } catch (e) { el.innerHTML = `<div class="empty">${esc(friendly(e))}</div>`; return; }
+    el.innerHTML = u.users.map(x => {
+      const me = x.username === cfg.username;
+      return `<div class="user-row" data-user="${esc(x.username)}">
+        <span class="u-name">${esc(x.username)}${me ? ' <span class="muted">(you)</span>' : ''}</span>
+        <span class="badge ${esc(x.role)}">${esc(x.role)}</span>
+        ${x.needsReset ? '<span class="badge reset">needs new password</span>' : ''}
+        <button class="ghost" data-uact="reset">New password</button>
+        ${me || x.role === 'owner' ? '' : '<button class="danger" data-uact="remove">Remove</button>'}
+      </div>`;
+    }).join('') || '<div class="empty">No one yet.</div>';
+  }
+  function showShare(username, password) {
+    const text = `Cake Challenge orders\n${siteUrl}\nUsername: ${username}\nPassword: ${password}\n(Log in once. You'll stay logged in on that phone.)`;
+    $('#shareText').textContent = text;
+    $('#shareBox').hidden = false;
+    $('#nativeShare').hidden = !navigator.share;
+    $('#shareBox').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  $('#copyShare').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('#shareText').textContent); toast('Copied. Paste it in a private message.'); }
+    catch { toast('Could not copy. Select the text and copy it.', true); }
+  });
+  $('#nativeShare').addEventListener('click', () => navigator.share({ text: $('#shareText').textContent }).catch(() => {}));
+  $('#closeShare').addEventListener('click', () => { $('#shareBox').hidden = true; $('#shareText').textContent = ''; });
+  const aform = $('#addUserForm');
+  $('#genPw').addEventListener('click', () => { aform.password.value = generatePassword(); });
+  aform.addEventListener('submit', e => {
+    e.preventDefault();
+    const username = normUser(aform.username.value), password = aform.password.value.trim() || generatePassword();
+    if (DEMO) return showShare(username || 'anu', password);
+    $('#addUserErr').textContent = 'Saving…';
+    busy($('#addUserBtn'), async () => {
+      try { await addUser(username, password); }
+      catch (err) { $('#addUserErr').textContent = friendly(err); return; }
+      $('#addUserErr').textContent = '';
+      aform.reset();
+      showShare(username, password);
+      renderUsers();
+    });
+  });
+  $('#userList').addEventListener('click', async e => {
+    const b = e.target.closest('[data-uact]'); if (!b) return;
+    const username = b.closest('[data-user]').dataset.user;
+    if (b.dataset.uact === 'remove') {
+      if (!confirm(`Remove ${username}? The site stops working for them the next time they open it.`)) return;
+      await busy(b, async () => {
+        try { await removeUser(username); toast(`${username} removed`); renderUsers(); }
+        catch (err) { toast(friendly(err), true); }
+      });
+    } else {
+      const me = username === cfg.username;
+      const pw = me ? prompt('Type your new password (at least 10 characters):') : generatePassword();
+      if (pw === null) return;
+      if (me && pw.length < 10) return toast('Password must be at least 10 characters.', true);
+      if (!me && !confirm(`Give ${username} a new password? Their current login stops working.`)) return;
+      await busy(b, async () => {
+        try { await resetPassword(username, pw); }
+        catch (err) { return toast(friendly(err), true); }
+        if (me) toast('Your password was changed.'); else showShare(username, pw);
+        renderUsers();
+      });
+    }
+  });
+  const rform = $('#rotateForm');
+  rform.addEventListener('submit', e => {
+    e.preventDefault();
+    const key = rform.helperKey.value.trim(), pw = rform.password.value;
+    if (!key || !pw) { $('#rotateErr').textContent = 'Fill in both boxes.'; return; }
+    if (key === cfg.ownerKey) { $('#rotateErr').textContent = 'That is the owner key. Paste a new helper key.'; return; }
+    $('#rotateErr').textContent = 'Checking…';
+    busy($('#rotateBtn'), async () => {
+      try { await replaceHelperKey(key, pw); }
+      catch (err) { $('#rotateErr').textContent = friendly(err); return; }
+      rform.reset();
+      $('#rotateErr').textContent = '';
+      alert('Helper key replaced.\n\n1. Delete the OLD helper key on GitHub (Settings → Developer settings → Fine-grained tokens).\n2. Tap "New password" for each helper and send them their new login.');
+      renderUsers();
+    });
   });
 
   /* ----- refresh + CSV ----- */
-  $('#refreshBtn').addEventListener('click', async () => { if (await refresh()) toast('Up to date'); });
+  $('#refreshBtn').addEventListener('click', async () => { if (cfg.token || DEMO) { if (await refresh()) toast('Up to date'); } });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible' && cfg.token && server && !DEMO && Date.now() - (lastSync || 0) > 20000) refresh();
   });
@@ -511,16 +791,19 @@ function boot() {
   });
 
   /* ----- start ----- */
+  store.removeItem('cc-config-v1');                 // old key-only setup
   if (DEMO) {
     document.body.classList.add('demo');
+    applyRole();
     server = { data: demoData(), sha: 'demo' };
     data = clone(server.data);
     hooks.status('saved'); render(); loadActivity();
   } else if (!cfg.token) {
-    $('#view-dashboard').innerHTML = '<div class="empty">Not connected.</div>';
-    openSetup();
+    showLogin();
   } else {
+    applyRole();
     refresh();
+    checkSession().then(ok => { if (!ok) logout('Your login was removed or your password was changed. Please log in again.'); });
   }
 }
 
@@ -531,9 +814,9 @@ function demoData() {
     { id: 'dates', name: 'Dates & Carrot', emoji: '🥕', price: 350, weight: '700 g', color: '#d0641c' },
   ];
   const names = ['Anil Kumar', 'Beena Joseph', 'Cyriac Mathew', 'Deepa Thomas', 'Eapen George', 'Fathima N.', 'Gigi Paul', 'Hari Menon', 'Indu Raj', 'Jomon K.', 'Kavya S.', 'Lal Varghese'];
-  const orders = names.map((n, i) => {
-    const cake = cakes[i % 3].id;
-    return { id: 'demo' + i, no: Math.floor(i / 3) + 1, cake, name: n, phone: '', qty: i % 5 === 0 ? 2 : 1, notes: '', paid: i % 3 === 0, given: i % 4 === 0, createdAt: new Date().toISOString() };
-  });
+  const orders = names.map((n, i) => ({
+    id: 'demo' + i, no: Math.floor(i / 3) + 1, cake: cakes[i % 3].id, name: n, phone: '', qty: i % 5 === 0 ? 2 : 1,
+    notes: '', paid: i % 3 === 0, given: i % 4 === 0, createdAt: new Date().toISOString(),
+  }));
   return { version: 1, cakes, orders };
 }
