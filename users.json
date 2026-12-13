@@ -90,7 +90,17 @@
       "iv": "z/mBvqW62nJzq9u7",
       "iter": 600000,
       "ct": "sjGnx0Qpcr/tNESxPo0L4171KGXiDXZXtafwdfui7JhColSivGRDxq/A04ij1CGaY/Ayjg4a55LwkgeJifft38UkfxR79XRrj7Tb/vBzpSqNYApkAMAaIhul55kKy38HUOtNpDf4jvS/kZjrQS8tYQXjnh93Aw1v3oGwt0k="
+    },
+    {
+      "username": "basil_jsoya",
+      "role": "helper",
+      "id": "mxls3p5ov2qtfh",
+      "setAt": "2026-12-13T11:46:58.716Z",
+      "salt": "f+hxi0SrPdHFgRyZhOvs7g==",
+      "iv": "wpKeAKIS8rX18Xnx",
+      "iter": 600000,
+      "ct": "TEhFpVb8owMxEIiB3rNLJy55N2BwIJawOAbRCrPueKUfTmZc5hE+/5dYehBqanFHzqV0HKYcljKGviUE11TIQ0fwXRYyNMU7ItpKnXuSaBps0yHsqBQShdYA5+rSgXKDxVI0kmLgbaQzIfIKRx6tvmkjpmwLsEVl+vOhCd4="
     }
   ],
-  "updatedAt": "2026-12-12T09:33:56.989Z"
+  "updatedAt": "2026-12-13T11:46:59.688Z"
 }
