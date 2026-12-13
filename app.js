@@ -487,6 +487,8 @@ function boot() {
   /* ----- orders list ----- */
   function matches(o) {
     if (filters.cake !== 'all' && o.cake !== filters.cake) return false;
+    if (filters.status === 'paid' && !o.paid) return false;
+    if (filters.status === 'given' && !o.given) return false;
     if (filters.status === 'unpaid' && o.paid) return false;
     if (filters.status === 'notgiven' && o.given) return false;
     if (filters.status === 'done' && !(o.paid && o.given)) return false;

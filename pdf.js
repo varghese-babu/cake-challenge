@@ -14,6 +14,7 @@
     if (!window.jspdf.jsPDF.API.autoTable) await loadScript(base + 'vendor/jspdf.plugin.autotable.min.js');
     return window.jspdf.jsPDF;
   }
+  const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const rs = n => 'Rs. ' + Number(n || 0).toLocaleString('en-IN');
   // Built-in PDF fonts are Latin only, so drop emoji and other symbols.
   const clean = s => String(s ?? '').replace(/[^\x20-\x7E -ÿ]/g, '').replace(/\s+/g, ' ').trim();
@@ -23,7 +24,7 @@
   /* opts: { base, title, cakes, orders, admin, filename }
    * admin rows may have phone, paid, given; members' rows only name and qty. */
   async function buildOrdersPdf(opts) {
-    const { base = '', title, cakes, orders, admin = false, filename } = opts;
+    const { base = '', title, subtitle, cakes, orders, admin = false, filename } = opts;
     const jsPDF = await ensurePdf(base);
     const doc = new jsPDF({ unit: 'pt', format: 'a4' });
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), M = 40;
@@ -31,7 +32,7 @@
     doc.setFont('helvetica', 'bold'); doc.setFontSize(18); doc.setTextColor(...BRAND);
     doc.text(clean(title), M, 50);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10); doc.setTextColor(110);
-    doc.text('As of ' + new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), M, 67);
+    doc.text((subtitle ? clean(subtitle) + '   |   ' : '') + 'As of ' + new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }), M, 67);
     doc.setTextColor(20);
 
     const per = cakes.map(c => {
@@ -44,13 +45,13 @@
       return r;
     });
     const sum = k => per.reduce((a, r) => a + r[k], 0);
-    const head = admin ? ['Cake', 'Orders', 'Cakes', 'Profit', 'Value', 'Collected', 'Given'] : ['Cake', 'Orders', 'Cakes', 'Profit', 'Paid (orders)', 'Given (cakes)'];
+    const head = admin ? ['Cake', 'Orders', 'Cakes', 'Profit', 'Value', 'Collected', 'Given'] : ['Cake', 'Orders', 'Cakes', 'Paid (orders)', 'Not paid (orders)', 'Given (cakes)'];
     const row = r => admin
       ? [clean(r.c.name), r.n, r.qty, rs(r.profit), rs(r.value), rs(r.paid), `${r.given} / ${r.qty}`]
-      : [clean(r.c.name), r.n, r.qty, rs(r.profit), `${r.paidN} / ${r.n}`, `${r.given} / ${r.qty}`];
+      : [clean(r.c.name), r.n, r.qty, r.paidN, r.n - r.paidN, `${r.given} / ${r.qty}`];
     const total = admin
       ? ['Total', sum('n'), sum('qty'), rs(sum('profit')), rs(sum('value')), rs(sum('paid')), `${sum('given')} / ${sum('qty')}`]
-      : ['Total', sum('n'), sum('qty'), rs(sum('profit')), `${sum('paidN')} / ${sum('n')}`, `${sum('given')} / ${sum('qty')}`];
+      : ['Total', sum('n'), sum('qty'), sum('paidN'), sum('n') - sum('paidN'), `${sum('given')} / ${sum('qty')}`];
     const right = {}; for (let i = 1; i < head.length; i++) right[i] = { halign: 'right' };
     doc.autoTable({
       startY: 80, head: [head], body: per.map(row), foot: [total], theme: 'grid', margin: { left: M, right: M },
@@ -63,9 +64,11 @@
       let y = doc.lastAutoTable.finalY + 30;
       if (y > H - 120) { doc.addPage(); y = 50; }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor(...rgb(r.c.color));
-      doc.text(`${clean(r.c.name)}  -  ${r.qty} cakes, ${r.n} orders`, M, y);
+      doc.text(`${clean(r.c.name)}  -  ${pl(r.qty, 'cake')}, ${pl(r.n, 'order')}`, M, y);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9); doc.setTextColor(110);
-      doc.text(`${rs(r.c.price)} each${r.c.weight ? ' (' + clean(r.c.weight) + ')' : ''}  |  profit ${rs(r.c.profit)} per cake = ${rs(r.profit)}`, M, y + 13);
+      const priceLine = `${rs(r.c.price)} each${r.c.weight ? ' (' + clean(r.c.weight) + ')' : ''}`;
+      const statusLine = `paid ${r.paidN} of ${pl(r.n, 'order')}, given ${r.given} of ${pl(r.qty, 'cake')}`;
+      doc.text(admin ? `${priceLine}  |  profit ${rs(r.c.profit)} per cake = ${rs(r.profit)}  |  ${statusLine}` : `${priceLine}  |  ${statusLine}`, M, y + 13);
       doc.setTextColor(20);
       const list = [...r.list].sort((a, b) => (a.no || 0) - (b.no || 0));
       const h = admin ? ['#', 'Name', 'Phone', 'Qty', 'Amount', 'Paid', 'Given'] : ['#', 'Name', 'Qty', 'Paid', 'Given'];
