@@ -58,6 +58,15 @@
       styles: { fontSize: 10, cellPadding: 5 }, headStyles: { fillColor: BRAND }, columnStyles: right,
       footStyles: { fillColor: [245, 236, 228], textColor: 20, fontStyle: 'bold', halign: 'right' },
     });
+    if (admin) {
+      const by = m => orders.filter(o => o.paid && (m ? o.payMethod === m : !o.payMethod))
+        .reduce((a, o) => a + (o.qty || 1) * ((cakes.find(c => c.id === o.cake) || {}).price || 0), 0);
+      const unknown = by(null);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+      doc.text(`Collected: Cash ${rs(by('cash'))}   |   GPay ${rs(by('gpay'))}${unknown ? `   |   method not set ${rs(unknown)}` : ''}`, M, doc.lastAutoTable.finalY + 16);
+      doc.setFont('helvetica', 'normal');
+      doc.lastAutoTable.finalY += 16;
+    }
 
     for (const r of per) {
       if (!r.list.length) continue;
@@ -73,7 +82,7 @@
       const list = [...r.list].sort((a, b) => (a.no || 0) - (b.no || 0));
       const h = admin ? ['#', 'Name', 'Phone', 'Qty', 'Amount', 'Paid', 'Given'] : ['#', 'Name', 'Qty', 'Paid', 'Given'];
       const body = list.map(o => admin
-        ? [o.no ?? '', clean(o.name), clean(o.phone), o.qty, rs((o.qty || 1) * (r.c.price || 0)), o.paid ? 'Yes' : '-', o.given ? 'Yes' : '-']
+        ? [o.no ?? '', clean(o.name), clean(o.phone), o.qty, rs((o.qty || 1) * (r.c.price || 0)), o.paid ? ({ cash: 'Cash', gpay: 'GPay' }[o.payMethod] || 'Yes') : '-', o.given ? 'Yes' : '-']
         : [o.no ?? '', clean(o.name), o.qty, o.paid ? 'Yes' : '-', o.given ? 'Yes' : '-']);
       const cs = admin
         ? { 0: { cellWidth: 26 }, 3: { halign: 'right', cellWidth: 34 }, 4: { halign: 'right' }, 5: { halign: 'center' }, 6: { halign: 'center' } }

@@ -185,3 +185,14 @@ details.card .muted { margin: 10px 0; }
 #loginDlg form { padding: 22px; }
 body.locked main, body.locked .fab, body.locked .tabs { visibility: hidden; }
 body.owner .owner-only[hidden], [hidden] { display: none !important; }
+
+/* payment method */
+.pay-seg label.cash:has(input:checked) { border-color: var(--paid); background: var(--paid-bg); color: var(--paid); }
+.pay-seg label.gpay:has(input:checked) { border-color: #5b3fb5; background: #efeafd; color: #5b3fb5; }
+.pay-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.pay-btn { border: 2px solid var(--line); background: #fff; border-radius: 14px; padding: 18px 8px; font-size: 18px; font-weight: 700; }
+.pay-btn.cash { color: var(--paid); border-color: var(--paid); }
+.pay-btn.gpay { color: #5b3fb5; border-color: #5b3fb5; }
+.pay-btn.current { background: var(--paid-bg); }
+.pay-btn.gpay.current { background: #efeafd; }
+.tog.paid.on.gpay { background: #efeafd; border-color: #5b3fb5; color: #5b3fb5; }

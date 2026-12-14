@@ -324,11 +324,14 @@ const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2
 const nextNo = (d, cake) => Math.max(0, ...d.orders.filter(o => o.cake === cake).map(o => o.no || 0)) + 1;
 
 function stats(d, orders) {
-  const s = { orders: orders.length, cakes: 0, amount: 0, profit: 0, paidAmt: 0, paidOrders: 0, paidCakes: 0, given: 0, givenOrders: 0, done: 0 };
+  const s = { orders: orders.length, cakes: 0, amount: 0, profit: 0, cashAmt: 0, gpayAmt: 0, paidAmt: 0, paidOrders: 0, paidCakes: 0, given: 0, givenOrders: 0, done: 0 };
   for (const o of orders) {
     const a = amountOf(d, o);
     s.cakes += o.qty; s.amount += a; s.profit += o.qty * (cakeById(d, o.cake).profit || 0);
-    if (o.paid) { s.paidAmt += a; s.paidOrders++; s.paidCakes += o.qty; }
+    if (o.paid) {
+      s.paidAmt += a; s.paidOrders++; s.paidCakes += o.qty;
+      if (o.payMethod === 'cash') s.cashAmt += a; else if (o.payMethod === 'gpay') s.gpayAmt += a;
+    }
     if (o.given) { s.given += o.qty; s.givenOrders++; }
     if (o.paid && o.given) s.done++;
   }
@@ -424,7 +427,7 @@ function boot() {
     let html = `<div class="kpis">
       ${kpi('Cakes ordered', s.cakes, `${s.orders} orders`)}
       ${kpi('Our profit', inr(s.profit), `on sales of ${inr(s.amount)}`, 'paid')}
-      ${kpi('Collected', inr(s.paidAmt), `${s.paidOrders} of ${s.orders} orders paid`, 'paid')}
+      ${kpi('Collected', inr(s.paidAmt), `💵 ${inr(s.cashAmt)} · 📱 ${inr(s.gpayAmt)}${s.paidAmt - s.cashAmt - s.gpayAmt ? ` · ? ${inr(s.paidAmt - s.cashAmt - s.gpayAmt)}` : ''}`, 'paid')}
       ${kpi('To collect', inr(s.amount - s.paidAmt), `${unpaid} orders unpaid`, 'warn')}
       ${kpi('Cakes given', `${s.given}<small style="font-size:15px;color:var(--muted)"> / ${s.cakes}</small>`, `${pct(s.given, s.cakes)}% delivered`, 'given')}
       ${kpi('Completed', s.done, 'paid and given')}
@@ -488,6 +491,8 @@ function boot() {
   function matches(o) {
     if (filters.cake !== 'all' && o.cake !== filters.cake) return false;
     if (filters.status === 'paid' && !o.paid) return false;
+    if (filters.status === 'cash' && !(o.paid && o.payMethod === 'cash')) return false;
+    if (filters.status === 'gpay' && !(o.paid && o.payMethod === 'gpay')) return false;
     if (filters.status === 'given' && !o.given) return false;
     if (filters.status === 'unpaid' && o.paid) return false;
     if (filters.status === 'notgiven' && o.given) return false;
@@ -511,9 +516,9 @@ function boot() {
         <div class="o-sub">${bits.join(' · ')}</div>
       </div>
       <div class="o-actions">
-        <button class="tog paid${o.paid ? ' on' : ''}" data-act="paid">${o.paid ? '✓ Paid' : 'Paid?'}</button>
+        <button class="tog paid${o.paid ? ' on ' + esc(o.payMethod || '') : ''}" data-act="paid">${!o.paid ? 'Paid?' : o.payMethod === 'cash' ? '✓ Cash' : o.payMethod === 'gpay' ? '✓ GPay' : '✓ Paid'}</button>
         <button class="tog given${o.given ? ' on' : ''}" data-act="given">${o.given ? '✓ Given' : 'Given?'}</button>
-        <button class="icon" data-act="edit" aria-label="Edit">✎</button>
+        <button class="icon" data-act="edit" aria-label="Edit or delete" title="Edit or delete">✎</button>
       </div>
     </div>`;
   }
@@ -544,11 +549,39 @@ function boot() {
     const o = data.orders.find(x => x.id === id); if (!o) return;
     const act = b.dataset.act;
     if (act === 'edit') return openOrder(o);
+    if (act === 'paid') return openPay(o);
     const val = !o[act];
     mutate(`${val ? 'Marked' : 'Unmarked'} ${act}: ${o.name} (${cakeById(data, o.cake).name})`, d => {
       const x = d.orders.find(x => x.id === id);
       if (x) { x[act] = val; x[act + 'At'] = val ? new Date().toISOString() : null; }
     });
+  });
+
+  /* ----- payment: cash or GPay ----- */
+  const pdlg = $('#payDlg');
+  let payId = null;
+  const PAY_NAMES = { cash: 'Cash', gpay: 'GPay' };
+  function setPayment(id, method) {
+    const o = data.orders.find(x => x.id === id); if (!o) return;
+    const what = method === 'none' ? 'Marked not paid' : `Marked paid (${PAY_NAMES[method]})`;
+    mutate(`${what}: ${o.name} (${cakeById(data, o.cake).name})`, d => {
+      const x = d.orders.find(x => x.id === id); if (!x) return;
+      if (method === 'none') { x.paid = false; x.payMethod = null; x.paidAt = null; return; }
+      if (!x.paid) x.paidAt = new Date().toISOString();
+      x.paid = true; x.payMethod = method;
+    });
+  }
+  function openPay(o) {
+    payId = o.id;
+    $('#payWho').textContent = `${o.name} · ${inr(amountOf(data, o))}`;
+    pdlg.querySelectorAll('.pay-btn').forEach(b => b.classList.toggle('current', !!o.paid && b.dataset.pay === o.payMethod));
+    $('#payClear').hidden = !o.paid;
+    pdlg.showModal();
+  }
+  pdlg.addEventListener('click', e => {
+    const b = e.target.closest('[data-pay]'); if (!b || !payId) return;
+    setPayment(payId, b.dataset.pay);
+    pdlg.close();
   });
 
   /* ----- add / edit order ----- */
@@ -569,7 +602,8 @@ function boot() {
     form.phone.value = o?.phone || '';
     form.qty.value = o?.qty || 1;
     form.notes.value = o?.notes || '';
-    form.paid.checked = !!o?.paid;
+    const pay = o?.paid ? (o.payMethod || 'unknown') : 'none';
+    form.querySelectorAll('input[name=pay]').forEach(r => { r.checked = r.value === pay; });
     form.given.checked = !!o?.given;
     $('#delBtn').hidden = !o;
     $('#orderErr').textContent = '';
@@ -593,9 +627,12 @@ function boot() {
       phone: form.phone.value.trim(),
       qty: Math.max(1, parseInt(form.qty.value, 10) || 1),
       notes: form.notes.value.trim(),
-      paid: form.paid.checked,
       given: form.given.checked,
     };
+    const pay = form.querySelector('input[name=pay]:checked')?.value;          // none | cash | gpay | (unset = paid, method unknown)
+    const editing = editingId && data.orders.find(x => x.id === editingId);
+    if (pay === undefined && editing?.paid) { v.paid = true; v.payMethod = editing.payMethod || null; }
+    else { v.paid = pay === 'cash' || pay === 'gpay'; v.payMethod = v.paid ? pay : null; }
     if (!v.name) { $('#orderErr').textContent = 'Please enter a name.'; form.name.focus(); return; }
     const cakeName = cakeById(data, v.cake).name;
     const now = new Date().toISOString();
@@ -619,8 +656,8 @@ function boot() {
     dlg.close();
   });
   $('#delBtn').addEventListener('click', () => {
-    const o = data.orders.find(x => x.id === editingId); if (!o || !(isOwner() || DEMO)) return;
-    if (!confirm(`Delete the order for ${o.name}? This can't be undone here.`)) return;
+    const o = data.orders.find(x => x.id === editingId); if (!o) return;
+    if (!confirm(`Delete the order for ${o.name} (${cakeById(data, o.cake).name} ×${o.qty})?\n\nIt will be removed for everyone. The update history keeps a record.`)) return;
     const id = o.id;
     mutate(`Deleted: ${o.name} (${cakeById(data, o.cake).name})`, d => { d.orders = d.orders.filter(x => x.id !== id); });
     dlg.close();
@@ -824,7 +861,7 @@ function demoData() {
   const names = ['Anil Kumar', 'Beena Joseph', 'Cyriac Mathew', 'Deepa Thomas', 'Eapen George', 'Fathima N.', 'Gigi Paul', 'Hari Menon', 'Indu Raj', 'Jomon K.', 'Kavya S.', 'Lal Varghese'];
   const orders = names.map((n, i) => ({
     id: 'demo' + i, no: Math.floor(i / 3) + 1, cake: cakes[i % 3].id, name: n, phone: '', qty: i % 5 === 0 ? 2 : 1,
-    notes: '', paid: i % 3 === 0, given: i % 4 === 0, createdAt: new Date().toISOString(),
+    notes: '', paid: i % 3 === 0, payMethod: i % 3 === 0 ? (i % 2 ? 'gpay' : 'cash') : null, given: i % 4 === 0, createdAt: new Date().toISOString(),
   }));
   return { version: 1, cakes, orders };
 }

@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#7a3418">
 <title>Cake Challenge – Orders</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎂</text></svg>">
-<link rel="stylesheet" href="style.css?v=202612131712">
+<link rel="stylesheet" href="style.css?v=202612141952">
 </head>
 <body>
 <header>
@@ -40,6 +40,8 @@
       <div class="chips" id="statusChips">
         <button data-status="all" class="active">All</button>
         <button data-status="paid">Paid</button>
+        <button data-status="cash">💵 Cash</button>
+        <button data-status="gpay">📱 GPay</button>
         <button data-status="unpaid">Not paid</button>
         <button data-status="given">Given</button>
         <button data-status="notgiven">Not given</button>
@@ -122,16 +124,38 @@
     <label class="field"><span class="lbl">Notes <i>(optional)</i></span>
       <input name="notes" autocomplete="off">
     </label>
+    <div class="field"><span class="lbl">Payment</span>
+      <div class="seg pay-seg">
+        <label><input type="radio" name="pay" value="none">Not paid</label>
+        <label class="cash"><input type="radio" name="pay" value="cash">💵 Cash</label>
+        <label class="gpay"><input type="radio" name="pay" value="gpay">📱 GPay</label>
+      </div>
+    </div>
     <div class="checks">
-      <label class="chk paid"><input type="checkbox" name="paid"> Paid</label>
       <label class="chk given"><input type="checkbox" name="given"> Given</label>
     </div>
     <p class="err" id="orderErr"></p>
     <div class="dlg-actions">
-      <button type="button" id="delBtn" class="danger owner-only">Delete</button>
+      <button type="button" id="delBtn" class="danger">🗑 Delete</button>
       <span class="spacer"></span>
       <button type="button" id="orderCancel" class="ghost">Cancel</button>
       <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="payDlg">
+  <form method="dialog" class="pay-form">
+    <h3>How was it paid?</h3>
+    <p class="muted" id="payWho"></p>
+    <div class="pay-btns">
+      <button type="button" class="pay-btn cash" data-pay="cash">💵 Cash</button>
+      <button type="button" class="pay-btn gpay" data-pay="gpay">📱 GPay</button>
+    </div>
+    <div class="dlg-actions">
+      <button type="button" class="danger" data-pay="none" id="payClear">Mark not paid</button>
+      <span class="spacer"></span>
+      <button class="ghost">Cancel</button>
     </div>
   </form>
 </dialog>
@@ -190,7 +214,7 @@
   </form>
 </dialog>
 
-<script src="pdf.js?v=202612131712"></script>
-<script src="app.js?v=202612131712"></script>
+<script src="pdf.js?v=202612141952"></script>
+<script src="app.js?v=202612141952"></script>
 </body>
 </html>
